@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Inkling</title>
+<meta name="theme-color" content="#ece4d3">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Inkling">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <main id="main">
+    <section class="view on" id="v-notes"></section>
+    <section class="view" id="v-insights"></section>
+    <section class="view" id="v-labels"></section>
+    <section class="view" id="v-more"></section>
+  </main>
+  <div id="pane"><div><h2>Pick a page.</h2><p>Or press Ctrl/⌘ N to start a new one.</p></div></div>
+  <div id="editor-host"></div>
+  <nav id="tabs" aria-label="Sections"></nav>
+</div>
+<div id="scrim"></div>
+<div id="sheet" role="dialog" aria-modal="true"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
