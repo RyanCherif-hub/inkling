@@ -12,13 +12,17 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-180.png">
+<script>try{var t=localStorage.inkTheme||'auto';document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: dark)').matches?'ink':'paper'):t}catch(e){}</script>
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
+<div id="intro" aria-hidden="true"><div class="intro-logo"><span style="--i:0">I</span><span style="--i:1">n</span><span style="--i:2">k</span><span style="--i:3">l</span><span class="di" style="--i:4">ı</span><span style="--i:5">n</span><span style="--i:6">g</span></div><div class="intro-sub">your smart notebook</div></div>
+<script>try{if(sessionStorage.inkIntro||matchMedia('(prefers-reduced-motion: reduce)').matches)document.getElementById('intro').remove();else sessionStorage.inkIntro=1}catch(e){}</script>
 <div id="app">
   <main id="main">
     <section class="view on" id="v-notes"></section>
+    <section class="view" id="v-plan"></section>
     <section class="view" id="v-insights"></section>
     <section class="view" id="v-labels"></section>
     <section class="view" id="v-more"></section>

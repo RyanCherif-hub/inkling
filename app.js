@@ -1,6 +1,10 @@
 (()=>{
 'use strict';
 const VERSION='1.0.0';
+/* never render null/undefined/false children (optional elements) */
+for(const m of ['append','prepend','replaceChildren']){const o=Element.prototype[m];Element.prototype[m]=function(...a){return o.apply(this,a.filter(x=>x!=null&&x!==false))}}
+let animT=null;
+function pulseAnim(ms=1000){document.body.classList.add('anim');clearTimeout(animT);animT=setTimeout(()=>document.body.classList.remove('anim'),ms)}
 const IS_ELECTRON=/Electron\//.test(navigator.userAgent);
 const wide=()=>window.matchMedia('(min-width:1000px)').matches;
 
@@ -53,6 +57,7 @@ const ICONS={
  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
  scan:'<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10"/>',
  share:'<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',key:'<circle cx="8" cy="15" r="3.5"/><path d="M10.5 12.5L20 3M16 7l3 3"/>',
+ music:'<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
  bolt:'<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',review:'<path d="M4 19V9M10 19V5M16 19v-7M22 19H2"/>'
 };
 function ic(n,sz=22){const s=document.createElement('span');s.className='ic';s.innerHTML=`<svg viewBox="0 0 24 24" width="${sz}" height="${sz}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]||''}</svg>`;return s}
@@ -85,7 +90,7 @@ const urls=new Map();
 async function photoURL(id){if(urls.has(id))return urls.get(id);const r=await DB.get('photos',id);if(!r||!r.blob)return '';const u=URL.createObjectURL(r.blob);urls.set(id,u);return u}
 
 /* ============ state & model ============ */
-const S={notes:[],labels:[],prefs:{theme:'auto',paper:'ruled',aiModel:''},view:'notes',q:'',filter:null,cur:null,entry:false};
+const S={notes:[],labels:[],plan:[],showDone:false,pdue:'today',prefs:{theme:'auto',paper:'ruled',aiModel:'',textSize:'normal'},view:'notes',q:'',filter:null,cur:null,entry:false};
 const TYPES={
  number:{name:'Number',viz:['none','ring','bar']},series:{name:'Series',viz:['line','bars','spark']},
  text:{name:'Text',viz:['none']},date:{name:'Date',viz:['none','countdown']},check:{name:'Check',viz:['none']},rating:{name:'Rating',viz:['none']}};
@@ -95,6 +100,7 @@ const newNote=(o={})=>Object.assign({id:uid(),title:'',body:'',vars:[],stickers:
 const persist=n=>DB.put('notes',n);
 const saveLabels=()=>setMeta('labels',S.labels);
 const savePrefs=()=>setMeta('prefs',S.prefs);
+const savePlan=()=>setMeta('plan',S.plan);
 const OK=new Set(['B','STRONG','I','EM','U','DIV','P','BR','UL','OL','LI','H2','BLOCKQUOTE','SPAN']);
 function cleanHTML(html){
   const d=new DOMParser().parseFromString('<body>'+html+'</body>','text/html'),out=document.createElement('div');
@@ -118,6 +124,7 @@ function mdOf(note){
     else if(t==='BR')lines.push('');
     else if(t==='DIV'||t==='P'){if(n.querySelector('ul,ol,h2,blockquote'))walk(n,pre);else lines.push(n.textContent.trim())}
     else lines.push(n.textContent.trim());}})(d,'');
+  if(note.music)lines.push('','Music: '+note.music);
   if((note.vars||[]).length){lines.push('','## Variables','','| Label | Value |','|---|---|');
     for(const v of note.vars){const val=v.type==='series'?v.points.map(p=>fmt(p.v)).join(', '):v.type==='check'?(v.value?'yes':'no'):String(v.value);lines.push(`| ${v.label} | ${val}${v.unit?' '+v.unit:''} |`)}}
   return lines.join('\n').replace(/\n{3,}/g,'\n\n');
@@ -128,7 +135,7 @@ function curve(P){let d='M'+P[0][0].toFixed(1)+' '+P[0][1].toFixed(1);for(let i=
 function ring(val,max,color,size=64,sw=7){const r=size/2-sw/2-1,c=2*Math.PI*r,p=clamp((+val||0)/(max||100),0,1);
  return S_('svg',{viewBox:`0 0 ${size} ${size}`,width:size,height:size,style:'flex:none'},
   S_('circle',{cx:size/2,cy:size/2,r,fill:'none',stroke:'var(--rule)','stroke-width':sw}),
-  S_('circle',{cx:size/2,cy:size/2,r,fill:'none',stroke:color,'stroke-width':sw,'stroke-linecap':'round','stroke-dasharray':`${(c*p).toFixed(1)} ${c.toFixed(1)}`,transform:`rotate(-90 ${size/2} ${size/2})`}))}
+  S_('circle',{class:'rg',cx:size/2,cy:size/2,r,fill:'none',stroke:color,'stroke-width':sw,'stroke-linecap':'round','stroke-dasharray':`${(c*p).toFixed(1)} ${c.toFixed(1)}`,transform:`rotate(-90 ${size/2} ${size/2})`}))}
 function spark(vals,color,w=60,hh=20){const svg=lineSmall(vals,color,w,hh,false);svg.removeAttribute('class');svg.setAttribute('width',w);svg.setAttribute('height',hh);return svg}
 function lineSmall(vals,color,w=150,hh=54,area=true){
   if(!vals.length)return S_('svg',{viewBox:`0 0 ${w} ${hh}`,class:'chart'});
@@ -138,12 +145,12 @@ function lineSmall(vals,color,w=150,hh=54,area=true){
   const svg=S_('svg',{viewBox:`0 0 ${w} ${hh}`,class:'chart'});
   if(area&&n>1){svg.append(S_('defs',{},S_('linearGradient',{id:gid,x1:0,y1:0,x2:0,y2:1},S_('stop',{offset:'0','stop-color':color,'stop-opacity':.32}),S_('stop',{offset:'1','stop-color':color,'stop-opacity':0}))));
    svg.append(S_('path',{d:curve(P)+` L${P[n-1][0]} ${hh} L${P[0][0]} ${hh}Z`,fill:`url(#${gid})`}))}
-  if(n>1)svg.append(S_('path',{d:curve(P),fill:'none',stroke:color,'stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round'}));
+  if(n>1)svg.append(S_('path',{class:'draw',pathLength:1,d:curve(P),fill:'none',stroke:color,'stroke-width':2.2,'stroke-linecap':'round','stroke-linejoin':'round'}));
   const l=P[n-1];svg.append(S_('circle',{cx:l[0],cy:l[1],r:3.4,fill:color,stroke:'var(--card)','stroke-width':1.5}));
   return svg}
 function barsSmall(vals,color,w=150,hh=54){
   const n=vals.length,pad=3,max=Math.max(...vals,1),gap=n>8?2:4,bw=(w-pad*2-gap*(n-1))/Math.max(n,1);
-  const svg=S_('svg',{viewBox:`0 0 ${w} ${hh}`,class:'chart'});
+  const svg=S_('svg',{viewBox:`0 0 ${w} ${hh}`,class:'chart bars'});
   vals.forEach((v,i)=>{const bh=Math.max(2,(Math.max(v,0)/max)*(hh-pad*2));svg.append(S_('rect',{x:(pad+i*(bw+gap)).toFixed(1),y:(hh-pad-bh).toFixed(1),width:Math.max(bw,1).toFixed(1),height:bh.toFixed(1),rx:Math.min(3,bw/2),fill:color,opacity:i===n-1?1:.45}))});
   return svg}
 function bigLine(pts,color,w=340,hh=160){
@@ -156,12 +163,12 @@ function bigLine(pts,color,w=340,hh=160){
   for(let i=0;i<3;i++){const y=T+i*(hh-T-B)/2,val=hi-(hi-lo)*i/2;
    svg.append(S_('line',{x1:L,x2:w-R,y1:y,y2:y,stroke:'var(--line)','stroke-dasharray':'2 4'}),S_('text',{x:L-6,y:y+3.5,'text-anchor':'end','font-size':9.5,'font-family':'JetBrains Mono,monospace',fill:'var(--mute)'},fmt(val)))}
   svg.append(S_('text',{x:L,y:hh-5,'font-size':9.5,'font-family':'JetBrains Mono,monospace',fill:'var(--mute)'},dShort(pts[0].t)),S_('text',{x:w-R,y:hh-5,'text-anchor':'end','font-size':9.5,'font-family':'JetBrains Mono,monospace',fill:'var(--mute)'},dShort(pts[n-1].t)));
-  if(n>1){svg.append(S_('path',{d:curve(P)+` L${P[n-1][0]} ${hh-B} L${P[0][0]} ${hh-B}Z`,fill:`url(#${gid})`}),S_('path',{d:curve(P),fill:'none',stroke:color,'stroke-width':2.6,'stroke-linecap':'round','stroke-linejoin':'round'}))}
+  if(n>1){svg.append(S_('path',{d:curve(P)+` L${P[n-1][0]} ${hh-B} L${P[0][0]} ${hh-B}Z`,fill:`url(#${gid})`}),S_('path',{class:'draw',pathLength:1,d:curve(P),fill:'none',stroke:color,'stroke-width':2.6,'stroke-linecap':'round','stroke-linejoin':'round'}))}
   P.forEach((p,i)=>svg.append(S_('circle',{cx:p[0],cy:p[1],r:i===n-1?4.6:3,fill:i===n-1?color:'var(--paper)',stroke:color,'stroke-width':2})));
   return svg}
 function bigBars(items,color,w=340,hh=150,fmtLabel=x=>x){
   const L=8,B=24,T=14,n=items.length,max=Math.max(...items.map(i=>i.v),1),gap=8,bw=(w-L*2-gap*(n-1))/n;
-  const svg=S_('svg',{viewBox:`0 0 ${w} ${hh}`,class:'chart'});
+  const svg=S_('svg',{viewBox:`0 0 ${w} ${hh}`,class:'chart bars'});
   svg.append(S_('line',{x1:L,x2:w-L,y1:hh-B,y2:hh-B,stroke:'var(--line)'}));
   items.forEach((it,i)=>{const bh=Math.max(3,(it.v/max)*(hh-B-T)),x=L+i*(bw+gap),c=it.color||color;
    svg.append(S_('rect',{x:x.toFixed(1),y:(hh-B-bh).toFixed(1),width:bw.toFixed(1),height:bh.toFixed(1),rx:Math.min(5,bw/2),fill:c,opacity:it.dim?.4:1}));
@@ -283,6 +290,7 @@ function varEditor({v:src,mode,isNew,onSave,onDelete}){
 }
 
 /* ============ AI: Gemini (free key) with Claude as the in-Claude fallback ============ */
+const DEFAULT_MODEL='gemini-3.5-flash-lite';
 const PROXY=window.MARGIN_PROXY||'';
 const GEM=PROXY||'https://generativelanguage.googleapis.com/v1beta';
 const authH=k=>PROXY?{'x-access-code':AI.code||''}:{'x-goog-api-key':k};
@@ -315,11 +323,11 @@ function pickModels(list){
   const tier=n=>/flash-lite/.test(n)?1:/flash/.test(n)?0:2;
   const uniq=[...new Set(names)];
   uniq.sort((a,b)=>(tier(a)-tier(b))||(/latest/.test(a)-/latest/.test(b))||(ver(b)-ver(a))||a.localeCompare(b));
-  if(!uniq.includes('gemini-flash-latest'))uniq.unshift('gemini-flash-latest');
+  if(!uniq.includes(DEFAULT_MODEL))uniq.unshift(DEFAULT_MODEL);else{uniq.splice(uniq.indexOf(DEFAULT_MODEL),1);uniq.unshift(DEFAULT_MODEL)}
   return uniq;
 }
-const AI={key:'',code:'',model:'gemini-flash-latest',models:[],
-  async load(){this.code=(await getMeta('aicode'))||'';this.key=PROXY?'proxy':((await getMeta('aikey'))||'');this.models=(await getMeta('aimodels'))||[];this.model=S.prefs.aiModel||'gemini-flash-latest'},
+const AI={key:'',code:'',model:DEFAULT_MODEL,models:[],
+  async load(){this.code=(await getMeta('aicode'))||'';this.key=PROXY?'proxy':((await getMeta('aikey'))||'');this.models=(await getMeta('aimodels'))||[];this.model=(S.prefs.aiModel&&S.prefs.aiModel!=='gemini-flash-latest'&&S.prefs.aiModel!=='gemini-flash-lite-latest')?S.prefs.aiModel:DEFAULT_MODEL},
   async provider(){return this.key?'gemini':((await getSample())?'claude':null)},
   async run(o){
     const p=await this.provider();
@@ -387,7 +395,7 @@ function aiSetupSheet(){
   const status=h('div',{class:'sheetsub',style:{marginTop:'12px',marginBottom:0}},AI.key?'Key saved on this device (…'+AI.key.slice(-4)+').':'No key yet.');
   const modelBox=h('div',{});
   const paintModels=()=>{
-    const list=AI.models.length?AI.models:['gemini-flash-latest'];
+    const list=AI.models.length?AI.models:[DEFAULT_MODEL];
     const sel=h('select',{class:'inp','aria-label':'Model',onchange:()=>{AI.model=sel.value;S.prefs.aiModel=sel.value;savePrefs()},value:AI.model},list.map(m=>h('option',{value:m,text:m+(m==='gemini-flash-latest'?'  (auto-updating)':'')})));
     if(!list.includes(AI.model)){sel.prepend(h('option',{value:AI.model,text:AI.model}));sel.value=AI.model}
     modelBox.replaceChildren(h('label',{class:'lbl',text:'Model'}),sel);
@@ -399,7 +407,7 @@ function aiSetupSheet(){
     go.disabled=true;go.replaceChildren(h('span',{class:'spin'}));
     try{
       const ms=await listModels(k);AI.key=k;AI.models=ms;await setMeta('aikey',k);await setMeta('aimodels',ms);
-      if(!S.prefs.aiModel||!ms.includes(S.prefs.aiModel)){const best=ms.find(m=>/flash/.test(m)&&!/lite/.test(m)&&!/latest/.test(m))||ms[0];S.prefs.aiModel=best;AI.model=best;savePrefs()}
+      if(!S.prefs.aiModel||!ms.includes(S.prefs.aiModel)){const best=ms.includes(DEFAULT_MODEL)?DEFAULT_MODEL:(ms.find(m=>/flash-lite/.test(m)&&!/latest/.test(m))||ms.find(m=>/flash/.test(m)&&!/latest/.test(m))||ms[0]);S.prefs.aiModel=best;AI.model=best;savePrefs()}
       keyIn.value='';keyIn.placeholder='Paste a new key to replace';status.textContent='Connected ✓  ('+ms.length+' models available). Key saved on this device (…'+k.slice(-4)+').';paintModels();toast('Gemini connected');if(S.view==='more')renderMore();
     }catch(e){status.textContent=({auth:'Google says that key isn’t valid.',network:'Couldn’t reach Google. Check your connection.',rate:'Rate limited — try again in a minute.'})[e.code]||('Error: '+String(e.message).slice(0,120))}
     finally{go.disabled=false;go.textContent='Save & test'}
@@ -418,11 +426,11 @@ function proxySheet(){
   go.addEventListener('click',async()=>{
     const old=AI.code;AI.code=inp.value.trim()||AI.code;go.disabled=true;go.replaceChildren(h('span',{class:'spin'}));
     try{const ms=await listModels();AI.models=ms;await setMeta('aicode',AI.code);await setMeta('aimodels',ms);
-      if(!S.prefs.aiModel||!ms.includes(S.prefs.aiModel)){const best=ms.find(m=>/flash/.test(m)&&!/lite/.test(m)&&!/latest/.test(m))||ms[0];S.prefs.aiModel=best;AI.model=best;savePrefs()}
+      if(!S.prefs.aiModel||!ms.includes(S.prefs.aiModel)){const best=ms.includes(DEFAULT_MODEL)?DEFAULT_MODEL:(ms.find(m=>/flash-lite/.test(m)&&!/latest/.test(m))||ms.find(m=>/flash/.test(m)&&!/latest/.test(m))||ms[0]);S.prefs.aiModel=best;AI.model=best;savePrefs()}
       status.textContent='Connected ✓ ('+ms.length+' models).';toast('Gemini connected');if(S.view==='more')renderMore()}
     catch(e){AI.code=old;status.textContent=({auth:'Wrong passcode.',network:'Can’t reach the server.',rate:'Rate limited — try again soon.'})[e.code]||('Error: '+String(e.message).slice(0,120))}
     finally{go.disabled=false;go.textContent='Save & test'}});
-  const sel=h('select',{class:'inp','aria-label':'Model',onchange:()=>{AI.model=sel.value;S.prefs.aiModel=sel.value;savePrefs()}},(AI.models.length?AI.models:['gemini-flash-latest']).map(m=>h('option',{value:m,text:m})));
+  const sel=h('select',{class:'inp','aria-label':'Model',onchange:()=>{AI.model=sel.value;S.prefs.aiModel=sel.value;savePrefs()}},(AI.models.length?AI.models:[DEFAULT_MODEL]).map(m=>h('option',{value:m,text:m})));
   if(![...sel.options].some(o=>o.value===AI.model))sel.prepend(h('option',{value:AI.model,text:AI.model}));sel.value=AI.model;
   openSheet(h('h3',{text:'Gemini AI'}),h('p',{class:'sheetsub',text:'Enter your passcode (leave blank if you didn’t set one).'}),h('label',{class:'lbl',text:'Passcode'}),inp,status,h('label',{class:'lbl',text:'Model'}),sel,h('div',{class:'foot'},go));
 }
@@ -506,6 +514,7 @@ function aiSheet(note,api){
    act('ai','Tidy my writing','Fix typos and flow, keep your voice',async()=>{
      const src=plain(note.body);if(!src){toast('Write something first');return}
      await stream(`Fix typos, grammar and flow in the text below. Keep the author's voice, language and meaning. Return only the revised text, paragraphs separated by blank lines.\n\n${src.slice(0,6000)}`,t=>[h('button',{class:'btn ghost',onclick:()=>{api.append(t);closeSheet()},text:'Insert below'}),h('button',{class:'btn acc',onclick:()=>{api.replace(t);closeSheet()},text:'Replace text'})])}),
+   act('todo','Make a plan','Turn this page into steps with dates',async()=>{const p=await planFromText(ctx(),note.title);out.replaceChildren(p.out);await p.run()}),
    act('globe','Translate','English · Français · العربية',async()=>{
      const src=plain(note.body);if(!src){toast('Write something first');return}
      const langs=['English','Français','العربية (Arabic)'];
@@ -527,6 +536,7 @@ function homeAISheet(){
     h('div',{class:'aibtns'},
       tile('bolt','Quick log','“ran 6 km, slept 7h, coffee 3€” → charts',quickLogSheet),
       tile('search','Ask your notebook','“How is my running trending?”',askAll),
+      tile('todo','Plan it for me','Describe a goal — get small steps with dates',()=>planAISheet()),
       tile('review','Weekly review','A short read on your numbers',weeklyReview),
       tile('mic','Voice note','Speak a new page into existence',()=>voiceSheet({onDone:t=>{createNote({title:'Voice note',body:'<div>'+t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]).replace(/\n+/g,'</div><div>')+'</div>'})}})),
       tile('key','Gemini key & model','Free key from Google AI Studio',aiSetupSheet)));
@@ -598,6 +608,10 @@ async function shrink(file,max=1400){
   const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',.86));return {blob,ratio:c.height/c.width};
 }
 
+function spotifyEmbed(u){
+  const m=String(u||'').match(/open\.spotify\.com\/(?:intl-[a-z]+\/)?(?:embed\/)?(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]+)/)||String(u||'').match(/spotify:(track|album|playlist|episode|show|artist):([A-Za-z0-9]+)/);
+  return m?{src:`https://open.spotify.com/embed/${m[1]}/${m[2]}`,kind:m[1]}:null;
+}
 /* ============ editor ============ */
 function openNote(id){
   const note=S.notes.find(n=>n.id===id);if(!note)return;
@@ -609,24 +623,37 @@ function openNote(id){
   const touch=()=>{note.updated=Date.now();markActive(note);save();meta();if(wide()&&S.view==='notes'){clearTimeout(listT);listT=setTimeout(renderGrid,500)}};
   const host=$('#editor-host');host.replaceChildren();
   const ed=h('div',{id:'editor'});host.append(ed);
-  S.curId=id;
+  S.curId=id;pulseAnim(1100);
   const title=h('input',{class:'ntitle',placeholder:'Untitled',value:note.title,'aria-label':'Title',oninput:()=>{note.title=title.value;touch()}});
   const body=h('div',{class:'body',contenteditable:'true','data-ph':'Start writing…',spellcheck:'true',role:'textbox','aria-label':'Note'});
   body.innerHTML=cleanHTML(note.body||'');
   const metaEl=h('div',{class:'nmeta'});
+  const musicEl=h('div',{class:'music'});
   const varsRow=h('div',{class:'vars'});
   const layer=h('div',{class:'stickers'});
-  const paper=h('div',{class:'paper p-'+(note.paper||S.prefs.paper||'ruled')},title,metaEl,varsRow,body,layer);
+  const paper=h('div',{class:'paper p-'+(note.paper||S.prefs.paper||'ruled')},title,metaEl,musicEl,varsRow,body,layer);
   const scroll=h('div',{class:'ed-scroll'},paper);
   function meta(){const w=words(note);metaEl.textContent=`${dShort(note.created)} · ${w} word${w===1?'':'s'}${note.stickers.length?' · '+note.stickers.length+' photo'+(note.stickers.length===1?'':'s'):''}`}
   const syncBody=()=>{note.body=body.innerHTML;touch()};
   body.addEventListener('input',syncBody);
   body.addEventListener('paste',e=>{const cd=e.clipboardData;if(cd&&cd.files&&cd.files.length&&[...cd.files].some(f=>f.type.startsWith('image/'))){e.preventDefault();addFiles(cd.files);return}e.preventDefault();const t=cd?cd.getData('text/plain'):'';document.execCommand('insertText',false,t)});
   body.addEventListener('click',e=>{const li=e.target.closest&&e.target.closest('ul.cl > li');if(li&&body.contains(li)){const r=li.getBoundingClientRect();if(e.clientX<r.left+30){li.classList.toggle('done');syncBody()}}});
+  function renderMusic(){
+    musicEl.replaceChildren();const e=spotifyEmbed(note.music);if(!e)return;
+    musicEl.append(h('iframe',{src:e.src,height:152,loading:'lazy',title:'Spotify',allow:'autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture',style:{width:'100%',border:0,borderRadius:'14px',colorScheme:'normal'}}),h('button',{class:'btn sm ghost',onclick:musicSheet,text:'Change music'}));
+  }
+  function musicSheet(){
+    const inp=h('input',{class:'inp',placeholder:'Paste a Spotify link',value:note.music||'',autocapitalize:'off',autocorrect:'off','aria-label':'Spotify link'});
+    const msg=h('div',{class:'sheetsub',style:{marginTop:'10px',marginBottom:0}},'In Spotify: tap ⋯ on a song, album or playlist → Share → Copy link.');
+    const save=h('button',{class:'btn acc',text:'Save',onclick:()=>{const v=inp.value.trim();if(!spotifyEmbed(v)){msg.textContent='That doesn’t look like a Spotify link.';return}note.music=v;renderMusic();touch();closeSheet();toast('Music added')}});
+    openSheet(h('h3',{text:'Music'}),h('p',{class:'sheetsub',text:'Pair a Spotify song, album or playlist with this page.'}),inp,msg,
+      h('div',{class:'foot'},note.music?h('button',{class:'btn danger',onclick:()=>{delete note.music;renderMusic();touch();closeSheet()},text:'Remove'}):null,save));
+    setTimeout(()=>{try{inp.focus()}catch(e){}},350);
+  }
   /* variables */
   const commitVar=v=>{const i=note.vars.findIndex(x=>x.id===v.id);if(i>=0)note.vars[i]=v;else note.vars.push(v);renderVars();touch()};
   function renderVars(){
-    varsRow.replaceChildren(...note.vars.map(v=>varCard(v,()=>varEditor({v,mode:'note',isNew:false,onSave:x=>commitVar(x),onDelete:x=>{note.vars=note.vars.filter(y=>y.id!==x.id);renderVars();touch()}}),x=>{commitVar(x)})),
+    varsRow.replaceChildren(...note.vars.map(v=>varCard(v,function(){const card=this;card.classList.add('sel');varsRow.classList.add('has-sel');varEditor({v,mode:'note',isNew:false,onSave:x=>commitVar(x),onDelete:x=>{note.vars=note.vars.filter(y=>y.id!==x.id);renderVars();touch()}});S.onSheetClose=()=>{card.classList.remove('sel');varsRow.classList.remove('has-sel')}},x=>{commitVar(x)})),
       h('button',{class:'vadd',onclick:addVarFlow},ic('plus',20),h('span',{text:'variable'})));
   }
   function addVarFlow(){varEditor({v:null,mode:'note',isNew:true,onSave:(v,rem)=>{commitVar(v);if(rem&&!S.labels.some(l=>l.label.toLowerCase()===v.label.toLowerCase())){S.labels.push({id:uid(),label:v.label,type:v.type,unit:v.unit,viz:v.viz,color:v.color,max:v.max});saveLabels()}}})}
@@ -657,10 +684,10 @@ function openNote(id){
     try{const t=await AI.run({prompt:'Transcribe all readable text in this image exactly, keeping line breaks. If there is no text, describe the image in one sentence. Return only that.',images:[r.blob],tier:'quick'});
       api.append(t.trim());toast('Text added to the page')}catch(e){}
   }
-  function select(x){if(sel){sel.el.classList.remove('sel')}sel=x;if(x)x.el.classList.add('sel');renderBar()}
+  function select(x){if(sel){sel.el.classList.remove('sel')}sel=x;layer.classList.toggle('has-sel',!!x);if(x){x.el.classList.add('sel');x.el.classList.remove('pop');void x.el.offsetWidth;x.el.classList.add('pop');if(!S.hinted){S.hinted=true;toast('Drag to move · pull the corner to resize · ↻ to rotate')}}renderBar()}
   function mkSticker(s){
     const img=h('img',{alt:s.cap||'photo',draggable:'false'});photoURL(s.photoId).then(u=>{if(u)img.src=u});
-    const el=h('div',{class:'stk s-'+s.style,'data-id':s.id},h('i',{class:'tape'}),h('div',{class:'pol'},img,h('div',{class:'cap',text:s.cap||''})),h('div',{class:'hdl rot'},ic('rot',15)),h('div',{class:'hdl rsz'},ic('rsz',15)));
+    const el=h('div',{class:'stk s-'+s.style,'data-id':s.id},h('i',{class:'tape'}),h('div',{class:'pol'},img,h('div',{class:'cap',text:s.cap||''})),h('i',{class:'crn tl'}),h('i',{class:'crn tr'}),h('i',{class:'crn bl'}),h('i',{class:'stem'}),h('div',{class:'hdl rot'},ic('rot',15)),h('div',{class:'hdl rsz'},ic('rsz',15)));
     pos(el,s);
     let mode=null,sx,sy,ox,oy,ow,rot0,cx,cy,a0,moved=false;
     el.addEventListener('pointerdown',e=>{
@@ -669,7 +696,7 @@ function openNote(id){
       try{el.setPointerCapture(e.pointerId)}catch(_){}
       sx=e.clientX;sy=e.clientY;ox=s.x;oy=s.y;ow=s.w;rot0=s.rot;moved=false;
       if(mode==='rot'){const r=el.getBoundingClientRect();cx=r.left+r.width/2;cy=r.top+r.height/2;a0=Math.atan2(e.clientY-cy,e.clientX-cx)}
-      e.preventDefault();e.stopPropagation();
+      el.classList.add('drag');e.preventDefault();e.stopPropagation();
     });
     el.addEventListener('pointermove',e=>{
       if(!mode)return;const dx=e.clientX-sx,dy=e.clientY-sy,pw=paper.clientWidth;if(Math.abs(dx)+Math.abs(dy)>3)moved=true;
@@ -678,7 +705,7 @@ function openNote(id){
       else{let r=rot0+(Math.atan2(e.clientY-cy,e.clientX-cx)-a0)*180/Math.PI;r=((r+540)%360)-180;if(Math.abs(r)<4)r=0;s.rot=+r.toFixed(1)}
       pos(el,s);fitPage();
     });
-    const end=()=>{if(mode&&moved)touch();mode=null};
+    const end=()=>{if(mode&&moved)touch();mode=null;el.classList.remove('drag')};
     el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
     return {s,el};
   }
@@ -713,7 +740,7 @@ function openNote(id){
   const tools=h('div',{class:'ed-tools'},
     tbtn('bold','Bold',()=>cmd('bold')),tbtn('italic','Italic',()=>cmd('italic')),
     tbtn('head','Heading',()=>{const b=document.queryCommandValue('formatBlock');cmd('formatBlock',/h2/i.test(b)?'div':'h2')}),tbtn('list','Bullets',()=>cmd('insertUnorderedList')),tbtn('todo','Checklist',checklist),
-    h('i',{class:'tsep'}),tbtn('photo','Add photo',()=>fileIn.click()),tbtn('tag','Add variable',addVarFlow),tbtn('ai','AI',()=>aiSheet(note,api),'acc'));
+    h('i',{class:'tsep'}),tbtn('photo','Add photo',()=>fileIn.click()),tbtn('tag','Add variable',addVarFlow),tbtn('music','Music',musicSheet),tbtn('ai','AI',()=>aiSheet(note,api),'acc'));
   const topbar=h('div',{class:'ed-top'},h('button',{class:'ibtn','aria-label':'Back',onclick:()=>closeEditor()},ic('back')),h('div',{class:'sp'}),
     h('button',{class:'ibtn','aria-label':'Pin',onclick:()=>{note.pinned=!note.pinned;touch();toast(note.pinned?'Pinned':'Unpinned')}},ic('pin',20)),
     h('button',{class:'ibtn','aria-label':'Share',onclick:()=>shareNote(note)},ic('share',20)),
@@ -746,7 +773,7 @@ function openNote(id){
   }
   S.cur={id,flush:()=>{if(!closed)flush()},destroy:()=>{if(!closed)flush();closed=true;clearTimeout(listT)},close:viaPop=>{if(viaPop)S.entry=false;closeUI()}};
   if(!S.entry){try{history.pushState({margin:1},'');S.entry=true}catch(e){S.entry=false}}
-  renderVars();renderStickers();meta();
+  renderVars();renderStickers();renderMusic();meta();
   if(wide()&&S.view==='notes')renderGrid();
   requestAnimationFrame(()=>requestAnimationFrame(()=>{ed.classList.add('open');fitPage()}));
   if(!note.title&&!note.body&&!wide())setTimeout(()=>{try{title.focus()}catch(e){}},450);
@@ -784,14 +811,14 @@ function newPageSheet(){
 }
 
 /* ============ home ============ */
-function noteCard(n){
+function noteCard(n,i){
   const first=(n.stickers||[])[0];
-  const card=h('article',{class:'ncard'+(S.curId===n.id?' active':''),style:{'--c':n.color},onclick:()=>openNote(n.id),onkeydown:e=>{if(e.key==='Enter')openNote(n.id)},tabindex:0,role:'button'},
+  const card=h('article',{class:'ncard'+(S.curId===n.id?' active':''),style:{'--c':n.color,'--i':Math.min(+i||0,10)},onclick:()=>openNote(n.id),onkeydown:e=>{if(e.key==='Enter')openNote(n.id)},tabindex:0,role:'button'},
     h('div',{class:'spine'}),n.pinned?h('span',{class:'pin'},ic('pin',16)):null,
     h('h3',{text:n.title||'Untitled'}),
     h('p',{text:plain(n.body).slice(0,140)||'Empty page'}),
     h('div',{class:'minis'},(n.vars||[]).slice(0,3).map(miniVar)),
-    h('div',{class:'when',text:ago(n.updated)}));
+    h('div',{class:'when',text:ago(n.updated)+(n.music?'  ♪':'')}));
   if(first){const im=h('img',{class:'nthumb',alt:''});photoURL(first.photoId).then(u=>{if(u)im.src=u});card.append(im)}
   return card;
 }
@@ -868,6 +895,79 @@ function renderInsights(){
   if(top.length)v.append(h('div',{class:'icard'},h('h4',{text:'Labels in use'}),h('div',{class:'sub',text:'How your variables are spread'}),h('div',{class:'stack'},top.map(t=>h('i',{style:{width:(t.c/tot*100)+'%',background:t.color}}))),h('div',{class:'legend'},top.map(t=>h('span',{},h('i',{style:{background:t.color}}),t.l+' · '+t.c)))));
 }
 
+
+/* ============ work plan ============ */
+const todayK=()=>dayKey(Date.now());
+const addDays=(n)=>dayKey(Date.now()+n*DAY);
+const dKey=k=>new Date(k+'T00:00:00');
+function dueLabel(k){
+  if(!k)return '';const diff=Math.round((dKey(k)-dKey(todayK()))/DAY);
+  if(diff===0)return 'Today';if(diff===1)return 'Tomorrow';if(diff===-1)return 'Yesterday';
+  if(diff<0)return Math.abs(diff)+' days late';if(diff<7)return dKey(k).toLocaleDateString(undefined,{weekday:'long'});
+  return dShort(dKey(k));
+}
+const PRIO=['Normal','Important','Urgent'];
+function toggleTask(t){t.done=!t.done;t.doneAt=t.done?Date.now():null;savePlan();renderPlan()}
+function taskRow(t){
+  const late=!t.done&&t.due&&t.due<todayK();
+  return h('div',{class:'ptask'+(t.done?' done':''),role:'listitem'},
+    h('button',{class:'pchk'+(t.done?' on':''),'aria-label':t.done?'Mark not done':'Mark done',onclick:()=>toggleTask(t)},t.done?ic('check',20):null),
+    h('button',{class:'ptext',onclick:()=>taskSheet(t)},h('span',{text:t.text}),t.prio?h('i',{class:'pprio p'+t.prio,title:PRIO[t.prio]}):null),
+    t.due?h('span',{class:'pdue'+(late?' late':''),text:dueLabel(t.due)}):null);
+}
+function taskSheet(t){
+  const isNew=!t;const x=Object.assign({id:uid(),text:'',due:'',prio:0,done:false,created:Date.now()},t||{});
+  const txt=h('input',{class:'inp big',value:x.text,placeholder:'What needs doing?','aria-label':'Task',oninput:()=>{x.text=txt.value}});
+  const date=h('input',{class:'inp',type:'date',value:x.due||'',oninput:()=>{x.due=date.value}});
+  const pr=h('div',{class:'chips'});const paint=()=>pr.replaceChildren(...PRIO.map((l,i)=>h('button',{class:'chip'+(x.prio===i?' on':''),onclick:()=>{x.prio=i;paint()},text:l})));paint();
+  const quick=h('div',{class:'chips',style:{marginTop:'8px'}},[['Today',0],['Tomorrow',1],['Next week',7]].map(([l,n])=>h('button',{class:'chip',onclick:()=>{x.due=addDays(n);date.value=x.due},text:l})),h('button',{class:'chip',onclick:()=>{x.due='';date.value=''},text:'No date'}));
+  openSheet(h('h3',{text:isNew?'New task':'Edit task'}),h('label',{class:'lbl',text:'Task'}),txt,h('label',{class:'lbl',text:'Due'}),date,quick,h('label',{class:'lbl',text:'How important?'}),pr,
+    h('div',{class:'foot'},!isNew?h('button',{class:'btn danger',onclick:()=>{S.plan=S.plan.filter(y=>y.id!==x.id);savePlan();closeSheet();renderPlan()},text:'Delete'}):null,
+      h('button',{class:'btn acc',onclick:()=>{if(!x.text.trim()){toast('Write the task first');return}x.text=x.text.trim();const i=S.plan.findIndex(y=>y.id===x.id);if(i>=0)S.plan[i]=x;else S.plan.push(x);savePlan();closeSheet();renderPlan()},text:'Save'})));
+  if(isNew)setTimeout(()=>{try{txt.focus()}catch(e){}},350);
+}
+async function planFromText(goal,title){
+  const out=h('div',{});
+  const run=async()=>{
+    out.replaceChildren(h('div',{class:'res'},h('span',{class:'spin'}),' Planning…'));
+    let arr;
+    try{arr=parseJSONLoose(await AI.run({prompt:`Turn this goal or note into a simple, realistic work plan of 4 to 10 small, clear tasks anyone can follow. Use short everyday words. Return ONLY a JSON array of {"text":string (max 70 chars),"dayOffset":integer days from today (0 = today),"priority":0|1|2}. Write the tasks in the same language as the goal. Today is ${todayK()}.\n\nGOAL: ${goal.slice(0,5000)}`,json:true,tier:'quick'}))}
+    catch(e){out.replaceChildren(e.handled?undefined:h('div',{class:'res'},'I couldn’t make a plan from that. Try describing the goal in a sentence.'));return}
+    if(!Array.isArray(arr))arr=arr&&arr.tasks?arr.tasks:[];
+    arr=arr.filter(a=>a&&a.text).slice(0,12).map(a=>({id:uid(),text:String(a.text).slice(0,90),due:addDays(clamp(Math.round(+a.dayOffset)||0,0,365)),prio:clamp(Math.round(+a.priority)||0,0,2),done:false,created:Date.now()}));
+    if(!arr.length){out.replaceChildren(h('div',{class:'res'},'No tasks came back. Try again with a bit more detail.'));return}
+    const picked=new Set(arr.map(a=>a.id));
+    out.replaceChildren(...arr.map(a=>h('div',{class:'prop log'},h('div',{class:'tx'},a.text,h('small',{text:dueLabel(a.due)})),(()=>{const sw=h('button',{class:'sw2 on','aria-label':'Include',onclick:()=>{picked.has(a.id)?picked.delete(a.id):picked.add(a.id);sw.classList.toggle('on',picked.has(a.id))}});return sw})())),
+      h('div',{class:'foot'},h('button',{class:'btn acc',onclick:()=>{const add=arr.filter(a=>picked.has(a.id));S.plan.push(...add);savePlan();closeSheet();setView('plan');toast(add.length+' task'+(add.length===1?'':'s')+' added')},text:'Add to my plan'})));
+  };
+  return {out,run};
+}
+function planAISheet(preset){
+  const ta=h('textarea',{class:'inp txt',placeholder:'e.g. Pass my exam in 4 weeks, or plan a birthday party, or clean the garage',value:preset||''});
+  const go=h('button',{class:'btn acc',text:'Build my plan'});const box=h('div',{});
+  go.addEventListener('click',async()=>{if(!ta.value.trim()){toast('Say what you want to achieve');return}go.disabled=true;const p=await planFromText(ta.value);box.replaceChildren(p.out);await p.run();go.disabled=false});
+  openSheet(h('h3',{text:'Plan it for me'}),h('p',{class:'sheetsub',text:'Tell me the goal. I’ll break it into small steps with dates.'}),ta,h('div',{class:'foot'},go),box);
+  setTimeout(()=>{try{ta.focus()}catch(e){}},350);
+}
+function renderPlan(){
+  const v=$('#v-plan');v.replaceChildren();
+  const T=todayK(),open=S.plan.filter(t=>!t.done),done=S.plan.filter(t=>t.done).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
+  const overdue=open.filter(t=>t.due&&t.due<T).sort((a,b)=>a.due<b.due?-1:1),today=open.filter(t=>t.due===T),soon=open.filter(t=>t.due&&t.due>T).sort((a,b)=>a.due<b.due?-1:1),nodate=open.filter(t=>!t.due);
+  const byPrio=(a,b)=>b.prio-a.prio;[overdue,today,nodate].forEach(l=>l.sort(byPrio));
+  const doneToday=done.filter(t=>t.doneAt&&dayKey(t.doneAt)===T).length,total=overdue.length+today.length+doneToday;
+  v.append(h('header',{class:'vh'},h('div',{},h('div',{class:'kick',text:dLong(new Date())}),h('h1',{},'Plan',h('i',{text:'.'}))),h('button',{class:'round','aria-label':'Plan it for me',onclick:()=>planAISheet()},ic('ai'))));
+  v.append(h('div',{class:'icard pprog'},ring(doneToday,total||1,PAL[0],72,8),h('div',{},h('b',{text:total?(doneToday+' of '+total+' done today'):'Nothing due today'}),h('span',{text:total?(doneToday===total?'All done. Well played.':'One small step at a time.'):'Add a task below, or let the ✦ build a plan for you.'}))));
+  const input=h('input',{class:'inp big',placeholder:'Add a task…','aria-label':'New task',enterkeyhint:'done'});
+  const add=()=>{const tx=input.value.trim();if(!tx)return;const due=S.pdue==='today'?T:S.pdue==='tomorrow'?addDays(1):S.pdue==='week'?addDays(7):'';S.plan.push({id:uid(),text:tx,due,prio:0,done:false,created:Date.now()});savePlan();renderPlan();setTimeout(()=>{const i=$('#v-plan input');if(i)i.focus()},50)};
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();add()}});
+  v.append(h('div',{class:'padd'},input,h('button',{class:'btn acc',onclick:add,'aria-label':'Add task'},ic('plus',22))),
+    h('div',{class:'chips',style:{marginBottom:'6px'}},[['today','Today'],['tomorrow','Tomorrow'],['week','Next week'],['none','No date']].map(([k,l])=>h('button',{class:'chip'+(S.pdue===k?' on':''),onclick:()=>{S.pdue=k;renderPlan()},text:l}))));
+  const sec=(label,list,cls)=>list.length?h('div',{role:'list'},h('div',{class:'sec '+(cls||''),text:label}),list.map(taskRow)):null;
+  v.append(...[sec('Late',overdue,'late'),sec('Today',today),sec('Coming up',soon),sec('Someday',nodate)].filter(Boolean));
+  if(!S.plan.length)v.append(h('div',{class:'empty'},h('p',{text:'Your plan is empty. Type a task above, or tap ✦ and describe a goal. I’ll split it into steps.'})));
+  if(done.length)v.append(h('button',{class:'btn ghost sm',style:{marginTop:'18px'},onclick:()=>{S.showDone=!S.showDone;renderPlan()},text:(S.showDone?'Hide':'Show')+' done ('+done.length+')'}),...(S.showDone?[h('div',{role:'list'},done.slice(0,40).map(taskRow),h('button',{class:'btn ghost sm',style:{marginTop:'10px'},onclick:()=>{S.plan=S.plan.filter(t=>!t.done);savePlan();renderPlan()},text:'Clear done'}))]:[]));
+}
+
 /* ============ labels library ============ */
 const STARTER=[
  {label:'Weight',type:'series',unit:'kg',viz:'line',color:PAL[1]},{label:'Budget',type:'number',unit:'€',viz:'bar',color:PAL[2],max:500},
@@ -894,12 +994,14 @@ function renderLabels(){
 /* ============ more ============ */
 function seg(opts,cur,fn){const w=h('div',{class:'seg'});const paint=c=>{w.replaceChildren(...opts.map(([k,l])=>h('button',{class:c===k?'on':'',onclick:()=>{paint(k);fn(k)},text:l})))};paint(cur);return w}
 const sysDark=()=>window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
-function applyTheme(){const t=S.prefs.theme==='auto'?(sysDark()?'ink':'paper'):S.prefs.theme;document.documentElement.dataset.theme=t;const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='ink'?'#0e1117':'#ece4d3'}
+function applyTheme(){try{localStorage.inkTheme=S.prefs.theme}catch(e){}document.documentElement.style.zoom=({large:'1.12',xl:'1.26'})[S.prefs.textSize]||'';const t=S.prefs.theme==='auto'?(sysDark()?'ink':'paper'):S.prefs.theme;document.documentElement.dataset.theme=t;const m=document.querySelector('meta[name=theme-color]');if(m)m.content=t==='ink'?'#0e1117':'#ece4d3'}
 try{window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(S.prefs.theme==='auto')applyTheme()})}catch(e){}
 function renderMore(){
   const v=$('#v-more');v.replaceChildren();
   v.append(h('header',{class:'vh'},h('div',{},h('div',{class:'kick',text:'Settings'}),h('h1',{},'More',h('i',{text:'.'})))));
   v.append(h('div',{class:'opt'},h('div',{},h('b',{text:'Appearance'}),h('small',{text:'Auto follows your device'})),seg([['auto','Auto'],['paper','Paper'],['ink','Ink']],S.prefs.theme,k=>{S.prefs.theme=k;applyTheme();savePrefs()})));
+  v.append(h('div',{class:'opt'},h('div',{},h('b',{text:'Text size'}),h('small',{text:'Bigger is easier on the eyes'})),seg([['normal','A'],['large','A+'],['xl','A++']],S.prefs.textSize,k=>{S.prefs.textSize=k;applyTheme();savePrefs()})));
+  v.append(h('div',{class:'opt'},h('div',{},h('b',{text:'Label library'}),h('small',{text:'Reusable names for numbers, dates and ratings'})),h('button',{class:'btn sm ghost',onclick:()=>setView('labels'),text:'Open'})));
   v.append(h('div',{class:'opt',style:{display:'block'}},h('b',{text:'Default paper'}),h('div',{class:'chips',style:{marginTop:'12px'}},['ruled','grid','dots','plain'].map(k=>h('button',{class:'chip'+(S.prefs.paper===k?' on':''),onclick:()=>{S.prefs.paper=k;savePrefs();renderMore()},text:k[0].toUpperCase()+k.slice(1)})))));
   v.append(h('div',{class:'sec',text:'AI'}),
     h('div',{class:'opt'},h('div',{},h('b',{text:'Gemini AI'}),h('small',{id:'aistat',text:PROXY?'Private server · '+AI.model:AI.key?'Connected · '+AI.model:'Add your free key to switch on the ✦ tools'})),h('button',{class:'btn sm '+(AI.key?'ghost':'acc'),onclick:aiSetupSheet,text:AI.key?'Manage':'Set up'})));
@@ -915,7 +1017,7 @@ function renderMore(){
 async function backupText(){
   const photos={};const ids=new Set(S.notes.flatMap(n=>(n.stickers||[]).map(s=>s.photoId)));
   for(const id of ids){const r=await DB.get('photos',id);if(r&&r.blob)photos[id]=await b2d(r.blob)}
-  return JSON.stringify({app:'inkling',v:1,notes:S.notes,labels:S.labels,prefs:Object.assign({},S.prefs,{aiModel:undefined}),photos});
+  return JSON.stringify({app:'inkling',v:1,notes:S.notes,labels:S.labels,plan:S.plan,prefs:Object.assign({},S.prefs,{aiModel:undefined}),photos});
 }
 async function backupSheet(){
   const txt=await backupText();
@@ -935,9 +1037,10 @@ function restoreSheet(){
       for(const [id,u] of Object.entries(d.photos||{}))await DB.put('photos',{id,blob:d2b(u)});
       for(const n of d.notes||[]){const i=S.notes.findIndex(x=>x.id===n.id);if(i>=0)S.notes[i]=n;else S.notes.push(n);await persist(n)}
       for(const l of d.labels||[])if(!S.labels.some(x=>x.id===l.id||x.label.toLowerCase()===l.label.toLowerCase()))S.labels.push(l);saveLabels();
+      for(const t of d.plan||[]){const i=S.plan.findIndex(x=>x.id===t.id);if(i>=0)S.plan[i]=t;else S.plan.push(t)}savePlan();
       closeSheet();renderAll();toast('Restored')}catch(e){toast('That does not look like an Inkling backup')}},text:'Restore'})));
 }
-async function eraseAll(){for(const n of [...S.notes])await removeNote(n.id);S.labels=[];saveLabels();renderAll();toast('Clean slate')}
+async function eraseAll(){for(const n of [...S.notes])await removeNote(n.id);S.labels=[];saveLabels();S.plan=[];savePlan();renderAll();toast('Clean slate')}
 
 /* ============ demo content ============ */
 function art(kind){
@@ -979,12 +1082,12 @@ async function loadDemo(){
 }
 
 /* ============ shell ============ */
-const TABS=[['notes','notes','Notes'],['insights','chart','Insights'],['add','plus','New page'],['labels','tag','Labels'],['more','sliders','More']];
+const TABS=[['notes','notes','Notes'],['plan','todo','Plan'],['add','plus','New page'],['insights','chart','Insights'],['more','sliders','More']];
 function buildTabs(){
   const nav=$('#tabs');nav.replaceChildren(...TABS.map(([k,i,l])=>h('button',{class:'tab'+(k==='add'?' add':''),'data-k':k,'aria-label':l,title:l,onclick:()=>k==='add'?newPageSheet():setView(k)},ic(i,22))));
 }
-function setView(k){S.view=k;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+k));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.k===k));renderAll();$('#main').scrollTop=0}
-function renderAll(){({notes:renderNotes,insights:renderInsights,labels:renderLabels,more:renderMore})[S.view]()}
+function setView(k){pulseAnim(1100);S.view=k;document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+k));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.k===k));renderAll();$('#main').scrollTop=0}
+function renderAll(){({notes:renderNotes,plan:renderPlan,insights:renderInsights,labels:renderLabels,more:renderMore})[S.view]()}
 /* back button / swipe-back: closes the open page (or a sheet) instead of leaving the app */
 window.addEventListener('popstate',()=>{
   if(sheetOpen()){closeSheet();if(S.cur){try{history.pushState({margin:1},'');S.entry=true}catch(e){S.entry=false}}return}
@@ -1003,14 +1106,18 @@ async function boot(){
   try{
     S.notes=(await DB.all('notes')).filter(n=>n&&n.id);
     S.labels=(await getMeta('labels'))||[];
-    S.prefs=Object.assign({theme:'auto',paper:'ruled',aiModel:''},(await getMeta('prefs'))||{});
+    S.plan=(await getMeta('plan'))||[];
+    S.prefs=Object.assign({theme:'auto',paper:'ruled',aiModel:'',textSize:'normal'},(await getMeta('prefs'))||{});
     if(S.prefs.theme!=='auto'&&S.prefs.theme!=='paper'&&S.prefs.theme!=='ink')S.prefs.theme='auto';
     await AI.load();
     const m=PROXY?null:location.hash.match(/[#&]key=([^&]+)/);
     if(m){const k=decodeURIComponent(m[1]).trim();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-      if(k){AI.key=k;await setMeta('aikey',k);try{AI.models=await listModels(k);await setMeta('aimodels',AI.models);const best=AI.models.find(x=>/flash/.test(x)&&!/lite/.test(x)&&!/latest/.test(x))||AI.models[0];if(best&&!S.prefs.aiModel){S.prefs.aiModel=best;AI.model=best;savePrefs()}toast('Gemini connected')}catch(e){toast('Key saved, but Google did not accept it yet')}}}
+      if(k){AI.key=k;await setMeta('aikey',k);try{AI.models=await listModels(k);await setMeta('aimodels',AI.models);const best=AI.models.includes(DEFAULT_MODEL)?DEFAULT_MODEL:(AI.models.find(x=>/flash-lite/.test(x)&&!/latest/.test(x))||AI.models[0]);if(best&&!S.prefs.aiModel){S.prefs.aiModel=best;AI.model=best;savePrefs()}toast('Gemini connected')}catch(e){toast('Key saved, but Google did not accept it yet')}}}
   }catch(e){}
-  applyTheme();setView('notes');
+  applyTheme();
+  const intro=$('#intro');
+  if(intro){const done=()=>{if(!intro.isConnected||intro.classList.contains('out'))return;intro.classList.add('out');setTimeout(()=>{intro.remove();pulseAnim(1100)},600)};setTimeout(done,2300);intro.addEventListener('click',done);S.view='notes';setView('notes');clearTimeout(animT);document.body.classList.remove('anim')}
+  else setView('notes');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
   try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&!window.Capacitor&&!IS_ELECTRON&&document.querySelector('link[rel=manifest]'))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
