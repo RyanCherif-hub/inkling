@@ -236,12 +236,25 @@ $('#scrim').addEventListener('click',closeSheet);
 function confirmSheet(title,sub,label,fn){openSheet(h('h3',{text:title}),h('p',{class:'sheetsub',text:sub}),h('div',{class:'foot'},h('button',{class:'btn ghost',onclick:closeSheet,text:'Cancel'}),h('button',{class:'btn acc',onclick:()=>{closeSheet();fn()},text:label})))}
 
 /* ============ variable / label editor ============ */
+function previewOf(v){
+  const p=Object.assign(newVar(),JSON.parse(JSON.stringify(v)));let sample=false;
+  if(!p.label)p.label='Label';
+  if(p.type==='number'&&(p.viz==='ring'||p.viz==='bar')&&!(+p.value)){p.value=(+p.max||100)*.65;sample=true}
+  else if(p.type==='number'&&!(+p.value)){p.value=42;sample=true}
+  if(p.type==='series'&&p.points.length<2){const b=[5,7,6,8,7,9,8.4],now=Date.now();p.points=b.map((x,i)=>({t:now-(6-i)*DAY,v:x}));sample=true}
+  if(p.type==='text'&&!p.value){p.value='Your text here';sample=true}
+  if(p.type==='date'&&!p.value){p.value=new Date(Date.now()+12*DAY).toISOString().slice(0,10);sample=true}
+  if(p.type==='rating'&&!(+p.value)){p.value=4;sample=true}
+  return {p,sample};
+}
 function varEditor({v:src,mode,isNew,onSave,onDelete}){
   const v=Object.assign(newVar(),JSON.parse(JSON.stringify(src||{})));
   if(!Array.isArray(v.points))v.points=[];
   let remember=true;
+  const pvBox=h('div',{class:'pvbox'});
+  const pv=()=>{const {p,sample}=previewOf(v);pvBox.replaceChildren(varCard(p,null,null),h('div',{class:'pvnote'},h('b',{text:'Preview'}),h('span',{text:sample?'Example data until you add yours.':'Your data.'})))};
   const known=[...new Set([...S.labels.map(l=>l.label),...S.notes.flatMap(n=>(n.vars||[]).map(x=>x.label))].filter(Boolean))];
-  const lab=h('input',{class:'inp big',placeholder:'Weight, Budget, Mood…',list:'lbls',value:v.label,oninput:()=>{v.label=lab.value}});
+  const lab=h('input',{class:'inp big',placeholder:'Weight, Budget, Mood…',list:'lbls',value:v.label,oninput:()=>{v.label=lab.value;pv()}});
   const dl=h('datalist',{id:'lbls'},known.map(k=>h('option',{value:k})));
   const libRow=h('div',{class:'chips'});
   const typeRow=h('div',{class:'chips'}),dyn=h('div',{}),colRow=h('div',{class:'sw'});
@@ -252,15 +265,15 @@ function varEditor({v:src,mode,isNew,onSave,onDelete}){
     const vz=TYPES[v.type].viz;
     if(vz.length>1){out.push(h('label',{class:'lbl',text:'Show as'}),h('div',{class:'chips'},vz.map(k=>h('button',{class:'chip'+(v.viz===k?' on':''),onclick:()=>{v.viz=k;paint()},text:VIZ[k]}))))}
     if(v.type==='number'||v.type==='series'){
-      const unit=h('input',{class:'inp',placeholder:'kg, €, km, %',value:v.unit,oninput:()=>{v.unit=unit.value}});
+      const unit=h('input',{class:'inp',placeholder:'kg, €, km, %',value:v.unit,oninput:()=>{v.unit=unit.value;pv()}});
       const row=[h('div',{},h('label',{class:'lbl',text:'Unit'}),unit)];
-      if(v.type==='number'&&(v.viz==='ring'||v.viz==='bar')){const mx=h('input',{class:'inp',type:'number',inputmode:'decimal',value:v.max,oninput:()=>{v.max=+mx.value||100}});row.push(h('div',{},h('label',{class:'lbl',text:'Goal / max'}),mx))}
+      if(v.type==='number'&&(v.viz==='ring'||v.viz==='bar')){const mx=h('input',{class:'inp',type:'number',inputmode:'decimal',value:v.max,oninput:()=>{v.max=+mx.value||100;pv()}});row.push(h('div',{},h('label',{class:'lbl',text:'Goal / max'}),mx))}
       out.push(h('div',{class:'two'},row));
     }
     if(mode==='note'){
-      if(v.type==='number'){const i=h('input',{class:'inp',type:'number',inputmode:'decimal',step:'any',value:v.value,oninput:()=>{v.value=+i.value||0}});out.push(h('label',{class:'lbl',text:'Value'}),i)}
-      else if(v.type==='text'){const i=h('input',{class:'inp',value:v.value||'',placeholder:'Anything…',oninput:()=>{v.value=i.value}});out.push(h('label',{class:'lbl',text:'Value'}),i)}
-      else if(v.type==='date'){const i=h('input',{class:'inp',type:'date',value:v.value||'',oninput:()=>{v.value=i.value}});out.push(h('label',{class:'lbl',text:'Date'}),i)}
+      if(v.type==='number'){const i=h('input',{class:'inp',type:'number',inputmode:'decimal',step:'any',value:v.value,oninput:()=>{v.value=+i.value||0;pv()}});out.push(h('label',{class:'lbl',text:'Value'}),i)}
+      else if(v.type==='text'){const i=h('input',{class:'inp',value:v.value||'',placeholder:'Anything…',oninput:()=>{v.value=i.value;pv()}});out.push(h('label',{class:'lbl',text:'Value'}),i)}
+      else if(v.type==='date'){const i=h('input',{class:'inp',type:'date',value:v.value||'',oninput:()=>{v.value=i.value;pv()}});out.push(h('label',{class:'lbl',text:'Date'}),i)}
       else if(v.type==='check'){out.push(h('label',{class:'lbl',text:'Status'}),h('div',{class:'chips'},h('button',{class:'chip'+(v.value?' on':''),onclick:()=>{v.value=!v.value;paint()},text:v.value?'✓ Done':'Not yet'})))}
       else if(v.type==='rating'){out.push(h('label',{class:'lbl',text:'Rating'}),h('div',{class:'chips'},[1,2,3,4,5].map(i=>h('button',{class:'chip'+(+v.value===i?' on':''),onclick:()=>{v.value=i;paint()},text:'★'.repeat(i)}))))}
       else if(v.type==='series'){
@@ -272,7 +285,7 @@ function varEditor({v:src,mode,isNew,onSave,onDelete}){
          h('div',{class:'pts'},v.points.slice(-24).map((p,idx,arr)=>h('button',{class:'chip',title:'Remove',onclick:()=>{v.points.splice(v.points.length-arr.length+idx,1);paint()},text:fmt(p.v)+' ×'}))));
       }
     }
-    dyn.replaceChildren(...out);
+    dyn.replaceChildren(...out);pv();
   }
   if(mode==='note'&&isNew&&S.labels.length){
     libRow.replaceChildren(...S.labels.slice(0,14).map(l=>h('button',{class:'chip',onclick:()=>{Object.assign(v,{label:l.label,type:l.type,unit:l.unit,viz:l.viz,color:l.color,max:l.max});lab.value=l.label;paint()},text:l.label})));
@@ -283,7 +296,7 @@ function varEditor({v:src,mode,isNew,onSave,onDelete}){
     !isNew&&onDelete?h('button',{class:'btn danger',onclick:()=>{closeSheet();onDelete(v)},text:'Delete'}):null,
     h('button',{class:'btn acc',onclick:()=>{if(!v.label.trim()){toast('Give it a label first');return}v.label=v.label.trim();onSave(v,remember);closeSheet()},text:isNew?(mode==='note'?'Add to note':'Create label'):'Save'}));
   openSheet(h('h3',{text:mode==='note'?(isNew?'New variable':'Edit variable'):(isNew?'New label':'Edit label')}),
-    h('p',{class:'sheetsub',text:mode==='note'?'A label, a value, and — if it helps — a graphic.':'A reusable template for variables.'}),
+    h('p',{class:'sheetsub',text:mode==='note'?'A label, a value, and — if it helps — a graphic.':'A reusable template for variables.'}),pvBox,
     libRow.children.length?h('div',{},h('label',{class:'lbl',text:'From your library'}),libRow):null,
     h('label',{class:'lbl',text:'Label'}),lab,dl,h('label',{class:'lbl',text:'Type'}),typeRow,dyn,h('label',{class:'lbl',text:'Colour'}),colRow,remBox,foot);
   if(isNew)setTimeout(()=>{try{lab.focus()}catch(e){}},350);
@@ -331,13 +344,13 @@ const AI={key:'',code:'',model:DEFAULT_MODEL,models:[],
   async provider(){return this.key?'gemini':((await getSample())?'claude':null)},
   async run(o){
     const p=await this.provider();
-    if(!p){toast('Add your free Gemini key to use AI');aiSetupSheet();throw Object.assign(new Error('noai'),{handled:true})}
+    if(!p){toast('Set up Inkpal first (More → Inkpal)');aiSetupSheet();throw Object.assign(new Error('noai'),{handled:true})}
     try{return p==='gemini'?await geminiCall(o):await claudeCall(o)}
     catch(e){if(!e.handled&&e.name!=='AbortError')explain(e);e.handled=true;throw e}
   }
 };
 function explain(e){
-  const m={auth:PROXY?'Wrong passcode — enter it in More → Gemini AI':'Gemini rejected the key — check it in More → Gemini AI',rate:'Free-tier limit reached. Wait a minute and try again',model:'That model isn’t available — pick another in More → Gemini AI',blocked:'Gemini declined that content',network:'Can’t reach Gemini. Check your connection',noaudio:'Voice notes need a Gemini key',noimg:'Photo AI isn’t available here'}[e.code];
+  const m={auth:PROXY?'Wrong passcode — enter it in More → Inkpal':'Gemini rejected the key — check it in More → Inkpal',rate:'Free-tier limit reached. Wait a minute and try again',model:'That model isn’t available — pick another in More → Inkpal',blocked:'Gemini declined that content',network:'Can’t reach Gemini. Check your connection',noaudio:'Voice notes need Inkpal set up with Gemini',noimg:'Photo AI isn’t available here'}[e.code];
   toast(m||(String(e.message||'AI hiccup').slice(0,90)));
 }
 async function blobB64(b){return (await b2d(b)).split(',')[1]}
@@ -413,7 +426,7 @@ function aiSetupSheet(){
     finally{go.disabled=false;go.textContent='Save & test'}
   });
   const rm=AI.key?h('button',{class:'btn danger',onclick:async()=>{AI.key='';await DB.del('meta','aikey');closeSheet();toast('Key removed');if(S.view==='more')renderMore()},text:'Remove key'}):null;
-  openSheet(h('h3',{text:'Gemini AI'}),h('p',{class:'sheetsub',text:'Free key from Google AI Studio. It stays on this device and is only ever sent to Google.'}),
+  openSheet(h('h3',{text:'Inkpal'}),h('p',{class:'sheetsub',text:'Inkpal runs on Google Gemini. Get a free key from Google AI Studio. It stays on this device and is only sent to Google.'}),
     h('label',{class:'lbl',text:'1 · Get a free key'}),
     h('div',{class:'code'},h('span',{text:'aistudio.google.com/apikey'}),h('button',{class:'btn sm ghost',onclick:async()=>{try{await navigator.clipboard.writeText('https://aistudio.google.com/apikey');toast('Link copied')}catch(e){toast('Type it in your browser')}},text:'Copy'}),h('a',{class:'btn sm ghost',href:'https://aistudio.google.com/apikey',target:'_blank',rel:'noopener',text:'Open'})),
     h('label',{class:'lbl',text:'2 · Paste it here'}),keyIn,status,modelBox,h('div',{class:'foot'},rm,go));
@@ -432,12 +445,12 @@ function proxySheet(){
     finally{go.disabled=false;go.textContent='Save & test'}});
   const sel=h('select',{class:'inp','aria-label':'Model',onchange:()=>{AI.model=sel.value;S.prefs.aiModel=sel.value;savePrefs()}},(AI.models.length?AI.models:[DEFAULT_MODEL]).map(m=>h('option',{value:m,text:m})));
   if(![...sel.options].some(o=>o.value===AI.model))sel.prepend(h('option',{value:AI.model,text:AI.model}));sel.value=AI.model;
-  openSheet(h('h3',{text:'Gemini AI'}),h('p',{class:'sheetsub',text:'Enter your passcode (leave blank if you didn’t set one).'}),h('label',{class:'lbl',text:'Passcode'}),inp,status,h('label',{class:'lbl',text:'Model'}),sel,h('div',{class:'foot'},go));
+  openSheet(h('h3',{text:'Inkpal'}),h('p',{class:'sheetsub',text:'Inkpal runs on Gemini through your private server. Enter your passcode (leave blank if you didn’t set one).'}),h('label',{class:'lbl',text:'Passcode'}),inp,status,h('label',{class:'lbl',text:'Model'}),sel,h('div',{class:'foot'},go));
 }
 
 /* ---- AI helpers shared by the sheets ---- */
 const noteText=n=>{const vs=(n.vars||[]).map(v=>`${v.label}: ${v.type==='series'?v.points.map(p=>p.v).join(', '):v.value}${v.unit?' '+v.unit:''}`).join('; ');return `# ${n.title||'Untitled'}\n${plain(n.body)}${vs?'\n[Variables] '+vs:''}`};
-const SYS_NOTEBOOK='You are the assistant inside a personal notebook app. Be concise, concrete and warm. Reply in the same language as the user’s notes unless asked otherwise. Never use markdown symbols like ** or #.';
+const SYS_NOTEBOOK='You are Inkpal, the friendly assistant inside the Inkling notebook app. If asked who you are, say you are Inkpal. Be concise, concrete and warm. Reply in the same language as the user’s notes unless asked otherwise. Never use markdown symbols like ** or #.';
 function mkVarFromAI(o){
   const t=TYPES[o.type]?o.type:'text';
   const v=newVar({label:String(o.label||'').slice(0,40),type:t,unit:String(o.unit||'').slice(0,12),color:PAL[Math.floor(Math.random()*PAL.length)],max:+o.max||100});
@@ -445,7 +458,7 @@ function mkVarFromAI(o){
   else if(t==='number')v.value=+o.value||0;else if(t==='check')v.value=!!o.value;else if(t==='rating')v.value=clamp(+o.value||0,0,5);else v.value=String(o.value==null?'':o.value);
   v.viz=TYPES[t].viz.includes(o.viz)?o.viz:TYPES[t].viz[0];return v;
 }
-function streamBox(){const r=h('div',{class:'res'},h('span',{class:'spin'}),' Thinking…');return {el:r,set:t=>{r.textContent=t},fail:()=>r.remove()}}
+function streamBox(){const r=h('div',{class:'res'},h('span',{class:'spin'}),' Inkpal is thinking…');return {el:r,set:t=>{r.textContent=t},fail:()=>r.remove()}}
 
 /* ---- voice recording → WAV ---- */
 function encodeWav(buf){
@@ -492,7 +505,7 @@ function voiceSheet({title='Voice note',onDone}){
 function aiSheet(note,api){
   const out=h('div',{});
   const act=(icon,title,sub,fn,cls)=>{const b=h('button',{class:'aibtn '+(cls||'')},ic(icon,20),h('div',{},h('b',{text:title}),h('span',{text:sub})));b.addEventListener('click',async()=>{b.style.opacity=.6;try{await fn()}catch(e){}b.style.opacity=1});return b};
-  const busy=()=>out.replaceChildren(h('div',{class:'res'},h('span',{class:'spin'}),' Thinking…'));
+  const busy=()=>out.replaceChildren(h('div',{class:'res'},h('span',{class:'spin'}),' Inkpal is thinking…'));
   const ctx=()=>noteText(note).slice(0,6000);
   const finish=(btns)=>out.append(h('div',{class:'foot'},btns));
   const stream=async(prompt,btnsFn,tier)=>{const sb=streamBox();out.replaceChildren(sb.el);
@@ -526,20 +539,20 @@ function aiSheet(note,api){
      go.onclick=run;q.addEventListener('keydown',e=>{if(e.key==='Enter')run()});q.focus()}),
    act('mic','Voice note','Talk — it lands in this page as text',async()=>{voiceSheet({onDone:t=>api.append(t)})}),
    (note.stickers.length?act('scan','Photos','Select a photo, then tap ✦ to caption or ⌗ to read its text',async()=>{closeSheet();toast('Tap a photo, then use the buttons below')},'wide'):null));
-  openSheet(h('h3',{text:'AI'}),h('p',{class:'sheetsub',text:'Works on this page only — nothing is sent unless you tap one of these.'}),grid,out);
+  openSheet(h('h3',{text:'Inkpal'}),h('p',{class:'sheetsub',text:'Works on this page only. Nothing is sent unless you tap one of these.'}),grid,out);
 }
 
 /* ---- AI across the notebook ---- */
 function homeAISheet(){
   const tile=(icon,t,sub,fn)=>h('button',{class:'aibtn wide',onclick:fn},ic(icon,22),h('div',{},h('b',{text:t}),h('span',{text:sub})));
-  openSheet(h('h3',{text:'Inkling AI'}),h('p',{class:'sheetsub',text:'Ask, log and review — across everything you’ve written.'}),
+  openSheet(h('h3',{text:'Inkpal'}),h('p',{class:'sheetsub',text:'Ask, log and review — across everything you’ve written.'}),
     h('div',{class:'aibtns'},
       tile('bolt','Quick log','“ran 6 km, slept 7h, coffee 3€” → charts',quickLogSheet),
       tile('search','Ask your notebook','“How is my running trending?”',askAll),
       tile('todo','Plan it for me','Describe a goal — get small steps with dates',()=>planAISheet()),
       tile('review','Weekly review','A short read on your numbers',weeklyReview),
       tile('mic','Voice note','Speak a new page into existence',()=>voiceSheet({onDone:t=>{createNote({title:'Voice note',body:'<div>'+t.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]).replace(/\n+/g,'</div><div>')+'</div>'})}})),
-      tile('key','Gemini key & model','Free key from Google AI Studio',aiSetupSheet)));
+      tile('key','Inkpal settings','Key or passcode, and model',aiSetupSheet)));
 }
 function askAll(){
   const q=h('input',{class:'inp',placeholder:'e.g. How is my running trending?'}),go=h('button',{class:'btn acc sm',text:'Ask'}),box=h('div',{});
@@ -548,7 +561,7 @@ function askAll(){
     try{const t=await AI.run({system:SYS_NOTEBOOK,prompt:`Using only the notes below, answer the question concisely. If the notes don't say, say so.\n\nQuestion: ${q.value}\n\nNOTES:\n${ctx}`,onText:({text})=>sb.set(text)});sb.set(t)}catch(e){box.replaceChildren()}};
   go.onclick=run;q.addEventListener('keydown',e=>{if(e.key==='Enter')run()});
   const sugg=['What changed this week?','Which goals am I behind on?','Summarise my notebook'];
-  openSheet(h('h3',{text:'Ask your notebook'}),h('p',{class:'sheetsub',text:'The AI reads your notes and variables to answer.'}),h('div',{style:{display:'flex',gap:'8px'}},q,go),h('div',{class:'chips',style:{marginTop:'10px'}},sugg.map(s=>h('button',{class:'chip',onclick:()=>{q.value=s;run()},text:s}))),box);
+  openSheet(h('h3',{text:'Ask your notebook'}),h('p',{class:'sheetsub',text:'Inkpal reads your notes and variables to answer.'}),h('div',{style:{display:'flex',gap:'8px'}},q,go),h('div',{class:'chips',style:{marginTop:'10px'}},sugg.map(s=>h('button',{class:'chip',onclick:()=>{q.value=s;run()},text:s}))),box);
   setTimeout(()=>{try{q.focus()}catch(e){}},350);
 }
 async function weeklyReview(){
@@ -740,7 +753,7 @@ function openNote(id){
   const tools=h('div',{class:'ed-tools'},
     tbtn('bold','Bold',()=>cmd('bold')),tbtn('italic','Italic',()=>cmd('italic')),
     tbtn('head','Heading',()=>{const b=document.queryCommandValue('formatBlock');cmd('formatBlock',/h2/i.test(b)?'div':'h2')}),tbtn('list','Bullets',()=>cmd('insertUnorderedList')),tbtn('todo','Checklist',checklist),
-    h('i',{class:'tsep'}),tbtn('photo','Add photo',()=>fileIn.click()),tbtn('tag','Add variable',addVarFlow),tbtn('music','Music',musicSheet),tbtn('ai','AI',()=>aiSheet(note,api),'acc'));
+    h('i',{class:'tsep'}),tbtn('photo','Add photo',()=>fileIn.click()),tbtn('tag','Add variable',addVarFlow),tbtn('music','Music',musicSheet),tbtn('ai','Inkpal',()=>aiSheet(note,api),'acc'));
   const topbar=h('div',{class:'ed-top'},h('button',{class:'ibtn','aria-label':'Back',onclick:()=>closeEditor()},ic('back')),h('div',{class:'sp'}),
     h('button',{class:'ibtn','aria-label':'Pin',onclick:()=>{note.pinned=!note.pinned;touch();toast(note.pinned?'Pinned':'Unpinned')}},ic('pin',20)),
     h('button',{class:'ibtn','aria-label':'Share',onclick:()=>shareNote(note)},ic('share',20)),
@@ -844,7 +857,7 @@ function renderNotes(){
   const v=$('#v-notes');v.replaceChildren();
   const q=h('input',{type:'search',id:'q',placeholder:'Search notes, labels…',value:S.q,'aria-label':'Search',oninput:()=>{S.q=q.value;renderGrid()}});
   const labels=[...new Set(S.notes.flatMap(n=>(n.vars||[]).map(x=>x.label.trim().toLowerCase())).filter(Boolean))].slice(0,12);
-  v.append(h('header',{class:'vh'},h('div',{},h('div',{class:'kick',text:dLong(new Date())}),h('h1',{class:'logo','aria-label':'Inkling'},'Inkl',h('span',{class:'di'},'ı'),'ng')),h('button',{class:'round','aria-label':'AI',onclick:homeAISheet},ic('ai'))),
+  v.append(h('header',{class:'vh'},h('div',{},h('div',{class:'kick',text:dLong(new Date())}),h('h1',{class:'logo','aria-label':'Inkling'},'Inkl',h('span',{class:'di'},'ı'),'ng')),h('button',{class:'round','aria-label':'Inkpal',onclick:homeAISheet},ic('ai'))),
     h('div',{class:'search'},ic('search',18),q),
     labels.length?h('div',{class:'fchips'},labels.map(l=>h('button',{class:'chip'+(S.filter===l?' on':''),onclick:()=>{S.filter=S.filter===l?null:l;renderNotes()},text:'# '+l}))):null,
     h('div',{id:'ngrid'}));
@@ -1003,8 +1016,8 @@ function renderMore(){
   v.append(h('div',{class:'opt'},h('div',{},h('b',{text:'Text size'}),h('small',{text:'Bigger is easier on the eyes'})),seg([['normal','A'],['large','A+'],['xl','A++']],S.prefs.textSize,k=>{S.prefs.textSize=k;applyTheme();savePrefs()})));
   v.append(h('div',{class:'opt'},h('div',{},h('b',{text:'Label library'}),h('small',{text:'Reusable names for numbers, dates and ratings'})),h('button',{class:'btn sm ghost',onclick:()=>setView('labels'),text:'Open'})));
   v.append(h('div',{class:'opt',style:{display:'block'}},h('b',{text:'Default paper'}),h('div',{class:'chips',style:{marginTop:'12px'}},['ruled','grid','dots','plain'].map(k=>h('button',{class:'chip'+(S.prefs.paper===k?' on':''),onclick:()=>{S.prefs.paper=k;savePrefs();renderMore()},text:k[0].toUpperCase()+k.slice(1)})))));
-  v.append(h('div',{class:'sec',text:'AI'}),
-    h('div',{class:'opt'},h('div',{},h('b',{text:'Gemini AI'}),h('small',{id:'aistat',text:PROXY?'Private server · '+AI.model:AI.key?'Connected · '+AI.model:'Add your free key to switch on the ✦ tools'})),h('button',{class:'btn sm '+(AI.key?'ghost':'acc'),onclick:aiSetupSheet,text:AI.key?'Manage':'Set up'})));
+  v.append(h('div',{class:'sec',text:'Inkpal'}),
+    h('div',{class:'opt'},h('div',{},h('b',{text:'Inkpal'}),h('small',{id:'aistat',text:PROXY?'Private server · '+AI.model:AI.key?'Connected · '+AI.model:'Add your free Gemini key to wake Inkpal up'})),h('button',{class:'btn sm '+(AI.key?'ghost':'acc'),onclick:aiSetupSheet,text:AI.key?'Manage':'Set up'})));
   getSample().then(s=>{const el=$('#aistat');if(el&&!AI.key&&s)el.textContent='Using Claude here · add a Gemini key for your own'});
   v.append(h('div',{class:'sec',text:'Your data'}),
     h('div',{class:'opt'},h('div',{},h('b',{text:'Backup'}),h('small',{text:'Everything as a file or text, photos included.'})),h('button',{class:'btn sm ghost',onclick:backupSheet,text:'Backup'})),

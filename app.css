@@ -242,3 +242,8 @@ li.done{transition:opacity .25s}
 .res{animation:vin .35s ease both}
 .prop{animation:vin .35s ease both}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;transition-duration:.01ms!important}#intro{display:none}}
+
+.pvbox{display:flex;align-items:center;gap:16px;margin:2px 0 14px;padding:14px;border-radius:16px;background:var(--rule)}
+.pvbox .vcard{pointer-events:none;animation:none!important;flex:none}
+.pvnote b{display:block;font:500 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.pvnote span{display:block;margin-top:6px;font:italic 15px/1.35 var(--read);color:var(--mute)}
