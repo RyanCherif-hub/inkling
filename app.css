@@ -126,7 +126,7 @@ a{color:var(--acc)}
 #pane{display:none}
 /* sheet */
 #scrim{position:fixed;inset:0;background:#0008;opacity:0;pointer-events:none;transition:opacity .25s;z-index:60}#scrim.on{opacity:1;pointer-events:auto}
-#sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:640px;max-height:90vh;overflow:auto;background:var(--paper);border-radius:26px 26px 0 0;padding:10px 20px calc(var(--sab) + 24px);transform:translateY(105%);transition:transform .38s cubic-bezier(.2,.8,.2,1);z-index:61;box-shadow:0 -24px 60px #0005;visibility:hidden}
+#sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:640px;max-height:86vh;max-height:86dvh;overscroll-behavior:contain;overflow:auto;background:var(--paper);border-radius:26px 26px 0 0;padding:10px 20px calc(var(--sab) + 24px);transform:translateY(105%);transition:transform .38s cubic-bezier(.2,.8,.2,1);z-index:61;box-shadow:0 -24px 60px #0005;visibility:hidden}
 #sheet.on{transform:none;visibility:visible}.grab{width:42px;height:5px;border-radius:9px;background:var(--line);margin:2px auto 16px}
 #sheet h3{margin:0 0 4px;font:italic 600 28px var(--serif);letter-spacing:-.01em}.sheetsub{margin:0 0 16px;color:var(--mute);font:400 15px/1.4 var(--read)}
 .lbl{display:block;font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:18px 0 8px}
@@ -247,3 +247,6 @@ li.done{transition:opacity .25s}
 .pvbox .vcard{pointer-events:none;animation:none!important;flex:none}
 .pvnote b{display:block;font:500 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
 .pvnote span{display:block;margin-top:6px;font:italic 15px/1.35 var(--read);color:var(--mute)}
+
+.sxw{position:sticky;top:0;height:0;z-index:6}.sx{position:absolute;right:-8px;top:2px;width:38px;height:38px;border-radius:50%;background:var(--rule);color:var(--ink);display:grid;place-items:center}
+.sx:active{transform:scale(.9)}.grab{position:relative}.grab::after{content:'';position:absolute;left:-40px;right:-40px;top:-10px;bottom:-10px}

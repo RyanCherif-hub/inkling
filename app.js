@@ -230,7 +230,16 @@ function miniVar(v){
 
 /* ============ sheets ============ */
 const sheetOpen=()=>$('#sheet').classList.contains('on');
-function openSheet(...nodes){const sh=$('#sheet');sh.replaceChildren(h('div',{class:'grab'}),...nodes);$('#scrim').classList.add('on');sh.classList.add('on');sh.scrollTop=0}
+function openSheet(...nodes){const sh=$('#sheet');sh.replaceChildren(h('div',{class:'sxw'},h('button',{class:'sx','aria-label':'Close',onclick:closeSheet},ic('close',18))),h('div',{class:'grab'}),...nodes);sh.style.transform='';sh.style.transition='';$('#scrim').classList.add('on');sh.classList.add('on');sh.scrollTop=0}
+(function swipeToClose(){
+  const sh=$('#sheet'),sc=$('#scrim');let y0=0,dy=0,drag=false,t0=0;
+  sh.addEventListener('touchstart',e=>{if(!sheetOpen()||e.touches.length!==1||e.target.closest('input,textarea,select')){y0=0;return}if(sh.scrollTop>0){y0=0;return}y0=e.touches[0].clientY;dy=0;drag=false;t0=Date.now()},{passive:true});
+  sh.addEventListener('touchmove',e=>{if(!y0)return;const d=e.touches[0].clientY-y0;
+    if(!drag){if(d>8&&sh.scrollTop<=0){drag=true;sh.style.transition='none'}else return}
+    dy=Math.max(0,d);sh.style.transform=wide()?`translate(-50%,${dy}px)`:`translateY(${dy}px)`;sc.style.opacity=String(Math.max(0,1-dy/450));e.preventDefault()},{passive:false});
+  const end=()=>{if(!y0)return;y0=0;if(!drag)return;drag=false;const fast=dy/Math.max(1,Date.now()-t0)>.55&&dy>40;sh.style.transition='';sh.style.transform='';sc.style.opacity='';if(dy>110||fast)closeSheet();dy=0};
+  sh.addEventListener('touchend',end);sh.addEventListener('touchcancel',end);
+})();
 function closeSheet(){$('#scrim').classList.remove('on');$('#sheet').classList.remove('on');if(S.onSheetClose){const f=S.onSheetClose;S.onSheetClose=null;try{f()}catch(e){}}}
 $('#scrim').addEventListener('click',closeSheet);
 function confirmSheet(title,sub,label,fn){openSheet(h('h3',{text:title}),h('p',{class:'sheetsub',text:sub}),h('div',{class:'foot'},h('button',{class:'btn ghost',onclick:closeSheet,text:'Cancel'}),h('button',{class:'btn acc',onclick:()=>{closeSheet();fn()},text:label})))}
