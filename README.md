@@ -41,7 +41,7 @@ without me drawing it. So I built one.
 Open `index.html` through any static server (for example `python -m http.server`), or deploy it yourself:
 
 1. Fork this repo and connect it to Cloudflare Workers (`wrangler.jsonc` is ready).
-2. Add a secret `GEMINI_KEY` (free key from Google AI Studio) and, optionally, `ACCESS_CODE` as a passcode.
+2. Add a secret `GEMINI_KEY` (free key from Google AI Studio) and **`ACCESS_CODE`** as a passcode. Set it: without one, anyone who finds your site can spend your key.
 3. Deploy. Without a server key, Inkling can also use a key pasted into its own settings, stored only on that device.
 
 ## How it was made
@@ -53,3 +53,7 @@ back to be fixed until it felt right. The code was written with **Claude** (Anth
 under my direction.
 
 Concept, design and direction by **Rayan Cherif**. Code written with Claude.
+
+## Licence
+
+Copyright (c) 2026 Rayan Cherif. All rights reserved. The code is public to read and learn from, not to copy, host or resell. See [LICENSE](LICENSE).
